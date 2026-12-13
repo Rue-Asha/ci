@@ -51,6 +51,30 @@ check "Scenario: No App credentials send the job to hosted (both secrets, mint)"
 check "Scenario: No App credentials send the job to hosted (the script gets the minted token and its outcome)" \
   "\${{ steps.token.outputs.token }} \${{ steps.token.outcome }}" "$(step pick "['env']['APP_TOKEN'] + ' ' + d['jobs']['pick']['steps'][-1]['env']['TOKEN_STATUS']")"
 
+six="Creative-Archive,Life-Manager,Notes-Archive,Rues-Arcade,Rues-Cooking-Hub,Homelab-Managment"
+jobenv="d['jobs']['pick'].get('env', {})"
+# res <value expr>: resolves a lone `${{ env.PICK_REPOS }}` reference against the job env.
+res() { echo "(lambda v: $jobenv.get('PICK_REPOS') if v == '\${{ env.PICK_REPOS }}' else v)($1)"; }
+sorted_six=$(python3 -c 'import sys; print(sorted(sys.argv[1].split(",")))' "$six")
+
+check "Scenario: The token covers exactly the six repos (owner)" "Rue-Asha" "$(step token "['with']['owner']")"
+check "Scenario: The token covers exactly the six repos (repositories)" \
+  "$sorted_six" "$(py $picker "sorted($(res "[s for s in d['jobs']['pick']['steps'] if s.get('id') == 'token'][0]['with']['repositories']").split(','))")"
+check "Scenario: The token covers exactly the six repos (only the two read permissions)" \
+  "[('permission-actions', 'read'), ('permission-administration', 'read')]" \
+  "$(step token "['with']" | python3 -c 'import ast,sys; w=ast.literal_eval(sys.stdin.read()); print(sorted((k, v) for k, v in w.items() if k.startswith("permission-")))')"
+check "Scenario: The token covers exactly the six repos (the pick step reads the same six)" \
+  "$sorted_six" "$(py $picker "sorted($(res "[s for s in d['jobs']['pick']['steps'] if s.get('id') == 'pick'][0]['env'].get('PICK_REPOS', $jobenv.get('PICK_REPOS'))").split(','))")"
+check "Scenario: The token covers exactly the six repos (no GH_TOKEN in the pick step)" \
+  "False False" "$(py $picker "str('GH_TOKEN' in [s for s in d['jobs']['pick']['steps'] if s.get('id') == 'pick'][0]['env']) + ' ' + str('GH_TOKEN' in $jobenv)")"
+check "Scenario: The token covers exactly the six repos (pick job permissions)" \
+  "{'contents': 'read', 'actions': 'read'}" "$(py $picker "d['jobs']['pick']['permissions']")"
+
+check "Scenario: Callers without a limit get 2 (input)" \
+  "string False 2" "$(py $picker "' '.join(str(d[True]['workflow_call']['inputs']['max_homelab'][k]) for k in ('type', 'required', 'default'))")"
+check "Scenario: Callers without a limit get 2 (passed to the script)" \
+  "\${{ inputs.max_homelab }}" "$(step pick "['env']['MAX_HOMELAB']")"
+
 self=.github/workflows/self-check.yml
 
 check "Scenario: Self-check runs on pull requests only (triggers)" \
