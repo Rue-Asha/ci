@@ -70,9 +70,9 @@ check "Scenario: The token covers exactly the six repos (no GH_TOKEN in the pick
 check "Scenario: The token covers exactly the six repos (pick job permissions)" \
   "{'contents': 'read', 'actions': 'read'}" "$(py $picker "d['jobs']['pick']['permissions']")"
 
-check "Scenario: Callers without a limit get 2 (input)" \
-  "string False 2" "$(py $picker "' '.join(str(d[True]['workflow_call']['inputs']['max_homelab'][k]) for k in ('type', 'required', 'default'))")"
-check "Scenario: Callers without a limit get 2 (passed to the script)" \
+check "Scenario: Callers without a limit get 1 (input)" \
+  "string False '1'" "$(py $picker "' '.join(repr(d[True]['workflow_call']['inputs']['max_homelab'][k]) if k == 'default' else str(d[True]['workflow_call']['inputs']['max_homelab'][k]) for k in ('type', 'required', 'default'))")"
+check "Scenario: Callers without a limit get 1 (passed to the script)" \
   "\${{ inputs.max_homelab }}" "$(step pick "['env']['MAX_HOMELAB']")"
 
 self=.github/workflows/self-check.yml

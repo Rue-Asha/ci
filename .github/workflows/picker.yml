@@ -1,5 +1,5 @@
 # Chooses the runner for a caller's check jobs: the homelab runner when fewer
-# than `max_homelab` (default 2) `homelab-check` jobs are busy or queued across
+# than `max_homelab` (default 1) `homelab-check` jobs are busy or queued across
 # the six runner repos, the calling repo's `homelab-check` runner is online and
 # idle and no job of the repo waits for its label, GitHub-hosted otherwise. One
 # App token covers the six repos (Administration: read, Actions: read); the
@@ -18,7 +18,7 @@
 #       app_id: ${{ secrets.RUNNER_PICKER_APP_ID }}
 #       app_private_key: ${{ secrets.RUNNER_PICKER_APP_KEY }}
 #
-# Callers need no `with:`; `max_homelab` only overrides the limit of 2.
+# Callers need no `with:`; `max_homelab` only overrides the limit of 1.
 #
 # The output `runner` is the JSON string `["self-hosted","homelab-check"]` or
 # `"ubuntu-24.04"`. The job ends green whatever it decides. It checks out only
@@ -38,7 +38,7 @@ on:
         description: Most homelab-check jobs that may be busy or queued across the six runner repos
         type: string
         required: false
-        default: '2'
+        default: '1'
     outputs:
       runner:
         description: '["self-hosted","homelab-check"] or "ubuntu-24.04", as a JSON string'

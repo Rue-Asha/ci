@@ -123,10 +123,16 @@ is the busy one). At or above the limit it picks hosted with the reason
 `homelab cap reached: <n>/<max> busy`. Only below the limit do the calling
 repo's own rules apply, with their own reasons.
 
-The limit is the optional string input `max_homelab` (default `'2'`), passed to
+The limit is the optional string input `max_homelab` (default `'1'`), passed to
 the script as `MAX_HOMELAB`. Callers need no `with:`. A value that is not a
-whole number of 1 to 999 counts as 2, and the job summary gets the line
-`max_homelab "<value>" is not a whole number of at least 1; using 2`.
+whole number of 1 to 999 counts as 1, and the job summary gets the line
+`max_homelab "<value>" is not a whole number of at least 1; using 1`.
+
+The default is 1 because two full e2e suites at once timed out on check01's 4
+cores while each passed alone. A caller can raise it with
+`with: max_homelab: '2'`. At the default, the calling repo's own busy runner or
+queued job already reaches the cap, so the reason reads
+`homelab cap reached: 1/1 busy`.
 
 Picks in different repos run on different picker runners, so they can race. A
 pick's check job only gets the `homelab-check` label after its pick job has
@@ -189,7 +195,7 @@ concurrency:
 
 jobs:
   pick:
-    uses: Rue-Asha/ci/.github/workflows/picker.yml@<sha> # v1.4.0
+    uses: Rue-Asha/ci/.github/workflows/picker.yml@<sha> # v1.4.1
     permissions:
       contents: read
       actions: read
@@ -203,7 +209,7 @@ jobs:
     with:
       runner: ${{ needs.pick.outputs.runner || '"ubuntu-24.04"' }}
   security-baseline:
-    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@<sha> # v1.4.0
+    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@<sha> # v1.4.1
 ```
 
 `security-baseline` does not wait for the pick and has no `runner` input: it

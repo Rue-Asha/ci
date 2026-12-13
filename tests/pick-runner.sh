@@ -184,7 +184,7 @@ check "Scenario: An API error or timeout sends the job to hosted (every call is 
 
 fixture
 runners "$self/runners.json" "$(rj check01-x online true self-hosted homelab-check)" "$(rj check01-x-picker online true self-hosted homelab-picker)"
-run
+MAX_HOMELAB=2 run
 check "Scenario: A busy runner sends the job to hosted (output)" "$hosted" "$runner"
 check "Scenario: A busy runner sends the job to hosted (reason names the runner)" "homelab runner check01-x is busy" "$reason"
 check "Scenario: A busy runner sends the job to hosted (exit 0)" 0 "$rc"
@@ -192,7 +192,7 @@ check "Scenario: A busy runner sends the job to hosted (exit 0)" 0 "$rc"
 fixture
 put "$self/runs_in_progress.json" '{"workflow_runs":[{"id":7}]}'
 put "$self/jobs_7.json" '{"jobs":[{"name":"build-and-test","status":"in_progress","labels":["self-hosted","homelab-check"]},{"name":"checks","status":"queued","labels":["ubuntu-24.04"]},{"name":"nightly-e2e","status":"queued","labels":["self-hosted","homelab-check"]}]}'
-run
+MAX_HOMELAB=2 run
 check "Scenario: A queued job for the label sends the job to hosted (output)" "$hosted" "$runner"
 check "Scenario: A queued job for the label sends the job to hosted (reason names the job)" "job nightly-e2e of run 7 is queued for homelab-check" "$reason"
 check "Scenario: A queued job for the label sends the job to hosted (summary)" "runner: $hosted — job nightly-e2e of run 7 is queued for homelab-check" "$summary"
@@ -249,7 +249,7 @@ check "Scenario: An API error or timeout sends the job to hosted (no API call af
 fixture
 busy_runner Life-Manager
 queued_job Notes-Archive 11 queued
-run
+MAX_HOMELAB=2 run
 check "Scenario: The cap is reached (output)" "$hosted" "$runner"
 check "Scenario: The cap is reached (reason)" "homelab cap reached: 2/2 busy" "$reason"
 check "Scenario: The cap is reached (summary)" "runner: $hosted — homelab cap reached: 2/2 busy" "$summary"
@@ -257,11 +257,11 @@ check "Scenario: The cap is reached (exit 0)" 0 "$rc"
 
 fixture
 busy_runner Life-Manager
-run
+MAX_HOMELAB=2 run
 check "Scenario: One below the cap the own rules decide (idle)" "$homelab|homelab runner idle" "$runner|$reason"
 fixture
 busy_runner $self
-run
+MAX_HOMELAB=2 run
 check "Scenario: One below the cap the own rules decide (own runner busy)" "$hosted|homelab runner check01-$self is busy" "$runner|$reason"
 
 fixture
@@ -269,7 +269,7 @@ busy_runner Life-Manager
 busy_runner Notes-Archive
 busy_runner Rues-Arcade
 run
-check "Scenario: An earlier over-pick shows the real count" "$hosted|homelab cap reached: 3/2 busy" "$runner|$reason"
+check "Scenario: An earlier over-pick shows the real count" "$hosted|homelab cap reached: 3/1 busy" "$runner|$reason"
 
 fixture
 busy_runner Life-Manager
@@ -296,7 +296,7 @@ fixture
 busy_runner Life-Manager
 put Life-Manager/runs_in_progress.json '{"workflow_runs":[{"id":41}]}'
 put Life-Manager/jobs_41.json '{"jobs":[{"name":"build-and-test","status":"in_progress","labels":["self-hosted","homelab-check"]}]}'
-run
+MAX_HOMELAB=2 run
 check "Scenario: A running job is not counted twice (limit 2, own rules decide)" "$homelab|homelab runner idle" "$runner|$reason"
 MAX_HOMELAB=1 run
 check "Scenario: A running job is not counted twice (n is 1)" "$hosted|homelab cap reached: 1/1 busy" "$runner|$reason"
@@ -313,31 +313,40 @@ check "Scenario: Each list call reads one page of 100 (no page parameter)" "0" "
 
 fixture
 busy_runner Life-Manager
-busy_runner Notes-Archive
 run
-check "Scenario: Callers without a limit get 2" "$hosted|homelab cap reached: 2/2 busy" "$runner|$reason"
+check "Scenario: Callers without a limit get 1" "$hosted|homelab cap reached: 1/1 busy" "$runner|$reason"
 
 for bad in 0 abc 1000 99999999999999999999; do
   fixture
   busy_runner Life-Manager
-  busy_runner Notes-Archive
   MAX_HOMELAB=$bad run
-  check "Scenario: A bad limit falls back to 2 with a note ($bad, output)" "$hosted|homelab cap reached: 2/2 busy" "$runner|$reason"
-  check "Scenario: A bad limit falls back to 2 with a note ($bad, summary note)" \
-    "1" "$(grep -cxF "max_homelab \"$bad\" is not a whole number of at least 1; using 2" "$dir/summary")"
-  check "Scenario: A bad limit falls back to 2 with a note ($bad, exit 0)" 0 "$rc"
+  check "Scenario: A bad limit falls back to 1 with a note ($bad, output)" "$hosted|homelab cap reached: 1/1 busy" "$runner|$reason"
+  check "Scenario: A bad limit falls back to 1 with a note ($bad, summary note)" \
+    "1" "$(grep -cxF "max_homelab \"$bad\" is not a whole number of at least 1; using 1" "$dir/summary")"
+  check "Scenario: A bad limit falls back to 1 with a note ($bad, exit 0)" 0 "$rc"
 done
 
 fixture
 busy_runner Life-Manager
-busy_runner Notes-Archive
-MAX_HOMELAB=3 run
+MAX_HOMELAB=2 run
 check "Scenario: A caller's limit replaces the default (output)" "$homelab" "$runner"
 check "Scenario: A caller's limit replaces the default (no note)" "0" "$(grep -c max_homelab "$dir/summary")"
+busy_runner Notes-Archive
+MAX_HOMELAB=2 run
+check "Scenario: A caller's limit replaces the default (two busy elsewhere)" "$hosted|homelab cap reached: 2/2 busy" "$runner|$reason"
+
+fixture
+busy_runner $self
+run
+check "Scenario: At the default the own busy runner or queued job reaches the cap (own runner busy)" "$hosted|homelab cap reached: 1/1 busy|0" "$runner|$reason|$rc"
+fixture
+queued_job $self 71 in_progress
+run
+check "Scenario: At the default the own busy runner or queued job reaches the cap (own queued job)" "$hosted|homelab cap reached: 1/1 busy|0" "$runner|$reason|$rc"
 
 fixture
 busy_runner Life-Manager
-run
+MAX_HOMELAB=2 run
 check "Scenario: Every call uses the App token (all calls)" "app-tok" "$(cut -d' ' -f1 "$STUB/calls" | sort -u)"
 check "Scenario: Every call uses the App token (all six repos)" "6" "$(sed -E 's#^[^ ]* repos/Rue-Asha/([^/]+)/.*#\1#' "$STUB/calls" | sort -u | wc -l | tr -d ' ')"
 check "Scenario: Every call uses the App token (homelab decision)" "$homelab" "$runner"
@@ -393,14 +402,14 @@ check "Scenario: The token stays off every command line (timeout)" "0" "$(grep -
 fixture
 busy_runner Life-Manager
 busy_runner Notes-Archive r2/
-run
+MAX_HOMELAB=2 run
 check "Scenario: A re-check that reaches the cap sends the job to hosted (output)" "$hosted" "$runner"
 check "Scenario: A re-check that reaches the cap sends the job to hosted (summary)" \
   "runner: $hosted — homelab cap reached on re-check: 2/2 busy (first count 1/2)" "$summary"
 
 fixture
 busy_runner Life-Manager
-run
+MAX_HOMELAB=2 run
 check "Scenario: A re-check below the cap keeps the homelab pick (output)" "$homelab" "$runner"
 check "Scenario: A re-check below the cap keeps the homelab pick (summary has no count)" "runner: $homelab — homelab runner idle" "$summary"
 check "Scenario: A re-check below the cap keeps the homelab pick (every runner list read twice)" \

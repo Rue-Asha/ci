@@ -13,7 +13,7 @@
 #
 # env: APP_TOKEN (may be empty), TOKEN_STATUS (outcome of the mint step, may be
 # empty), PICK_REPOS (comma-separated repo names under the owner of
-# GITHUB_REPOSITORY, which must be one of them), MAX_HOMELAB (limit, default 2),
+# GITHUB_REPOSITORY, which must be one of them), MAX_HOMELAB (limit, default 1),
 # GITHUB_REPOSITORY, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY, GITHUB_API_URL
 # (optional), PICK_JITTER_MAX (seconds, default 15), PICK_BUDGET (seconds,
 # default 90)
@@ -46,12 +46,12 @@ api() {
 [ "${TOKEN_STATUS:-}" != failure ] || decide "$hosted" "App token mint failed"
 [ -n "${APP_TOKEN:-}" ] || decide "$hosted" "no picker credentials"
 
-max=2
+max=1
 if [ -n "${MAX_HOMELAB:-}" ]; then
   if [[ $MAX_HOMELAB =~ ^[1-9][0-9]{0,2}$ ]]; then
     max=$MAX_HOMELAB
   else
-    printf 'max_homelab "%s" is not a whole number of at least 1; using 2\n' "$MAX_HOMELAB" >>"$GITHUB_STEP_SUMMARY"
+    printf 'max_homelab "%s" is not a whole number of at least 1; using 1\n' "$MAX_HOMELAB" >>"$GITHUB_STEP_SUMMARY"
   fi
 fi
 
