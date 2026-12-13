@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   security-baseline:
-    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@<sha> # v1.3.0
+    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@<sha> # v1.4.0
 ```
 
 A ruleset requires the jobs as `security-baseline / workflow-lint`,
@@ -73,7 +73,7 @@ bump:
   needs: publish
   permissions:
     contents: read
-  uses: Rue-Asha/ci/.github/workflows/bump-pin.yml@<sha> # v1.3.0
+  uses: Rue-Asha/ci/.github/workflows/bump-pin.yml@<sha> # v1.4.0
   with:
     app: life-manager
     host_vars_path: ansible/inventory/host_vars/life-manager01/vars.yml
@@ -98,21 +98,78 @@ runners on check01 have no `gh`.
 
 The output `runner` is a JSON string:
 
-- `["self-hosted","homelab-check"]` when the calling repo's `homelab-check`
-  runner is online, not busy, and no job in a queued or in-progress run of the
-  repo is queued for that label;
-- `"ubuntu-24.04"` otherwise: runner offline or busy, a queued job for the
-  label, no credentials (Dependabot and fork PRs get no secrets), a failed
-  token mint, or an API call that errors or takes longer than 10 seconds.
+- `["self-hosted","homelab-check"]` when fewer than the limit of
+  `homelab-check` jobs are busy or queued across the six runner repos, the
+  calling repo's `homelab-check` runner is online and not busy, no job in a
+  queued or in-progress run of the repo is queued for that label, and a second
+  count right after that decision is still below the limit;
+- `"ubuntu-24.04"` otherwise: cap reached, runner offline or busy, a queued job
+  for the label, no credentials (Dependabot and fork PRs get no secrets), a
+  failed token mint, an API call that errors or takes longer than 10 seconds,
+  or the time budget used up.
 
 The job ends green whatever it decides. Two picks in one repo run one after
 the other on the single picker runner, so the second sees the first one's
 queued check job.
 
+### The cap
+
+The picker counts, over Creative-Archive, Life-Manager, Notes-Archive,
+Rues-Arcade, Rues-Cooking-Hub and Homelab-Managment, the busy online
+`homelab-check` runners plus the jobs with status `queued` and label
+`homelab-check` in queued and in-progress runs (first page of 100 per list; job
+names never matter, and a running job is not counted twice because its runner
+is the busy one). At or above the limit it picks hosted with the reason
+`homelab cap reached: <n>/<max> busy`. Only below the limit do the calling
+repo's own rules apply, with their own reasons.
+
+The limit is the optional string input `max_homelab` (default `'2'`), passed to
+the script as `MAX_HOMELAB`. Callers need no `with:`. A value that is not a
+whole number of 1 to 999 counts as 2, and the job summary gets the line
+`max_homelab "<value>" is not a whole number of at least 1; using 2`.
+
+Picks in different repos run on different picker runners, so they can race. A
+pick's check job only gets the `homelab-check` label after its pick job has
+finished, so picks that are still counting cannot see each other. Two things
+narrow that window, neither closes it: a random wait of 0 to 15 seconds before
+counting (`PICK_JITTER_MAX`, drawn from `$RANDOM` and waited with `read -t`, since
+check01 has no `sleep`), which spreads picks that start together, and a second
+count after a positive decision, which catches a pick that finished and queued
+its job between the first count and the second. If the second count reaches the
+limit the pick goes hosted with
+`homelab cap reached on re-check: <n2>/<max> busy (first count <n1>/<max>)`.
+Picks that start within the same jitter window can still exceed the limit. The
+cap narrows the window; it is not a hard limit.
+
+Any failed or timed-out call, in any of the six repos, sends the pick hosted
+with a reason that names the call and the repo (`runner API call for <repo>
+failed`, `workflow runs API call for <repo> failed`, `jobs API call for <repo>
+run <id> failed`); a partial count is never used.
+
+### Call budget
+
+Per count the script makes 6 runner calls, 12 run-list calls (queued and
+in-progress, per repo) and one jobs call per listed run. A pick makes one count
+when it is rejected and two when it goes homelab, each call bounded at 10
+seconds. The job itself times out after 2 minutes, so before every call the
+script checks bash `$SECONDS`: when a call could end after `PICK_BUDGET`
+seconds (default 90) it stops and picks hosted with
+`picker time budget exceeded after <k> API calls`.
+
+### Token and permissions
+
 Secrets `app_id` and `app_private_key` are optional and belong to the picker
-GitHub App: repository permission Administration: read and nothing else,
-installed on the six runner repos, stored there as `RUNNER_PICKER_APP_ID` and
-`RUNNER_PICKER_APP_KEY`. Pass them explicitly, not with `secrets: inherit`.
+GitHub App: repository permissions Administration: read and Actions: read and
+nothing else, installed on the six runner repos, stored there as
+`RUNNER_PICKER_APP_ID` and `RUNNER_PICKER_APP_KEY`. Pass them explicitly, not
+with `secrets: inherit`. `picker.yml` mints one installation token for owner
+`Rue-Asha` and the six repos, and every runner, run and job call uses it;
+`GITHUB_TOKEN` reads nothing. Until the App holds Actions: read GitHub refuses
+to mint the token (the workflow asks for that permission), so the summary reads
+`App token mint failed` and every pick goes hosted.
+
+The six repos are fixed in `picker.yml` (`PICK_REPOS`). Adding a runner repo
+needs a change to that list and a new tag, then a repin in the callers.
 
 Call the picker from a job named `pick` that grants `contents: read` and
 `actions: read`: a called job only gets what its caller job grants, and without
@@ -132,7 +189,7 @@ concurrency:
 
 jobs:
   pick:
-    uses: Rue-Asha/ci/.github/workflows/picker.yml@<sha> # v1.3.0
+    uses: Rue-Asha/ci/.github/workflows/picker.yml@<sha> # v1.4.0
     permissions:
       contents: read
       actions: read
@@ -146,7 +203,7 @@ jobs:
     with:
       runner: ${{ needs.pick.outputs.runner || '"ubuntu-24.04"' }}
   security-baseline:
-    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@<sha> # v1.3.0
+    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@<sha> # v1.4.0
 ```
 
 `security-baseline` does not wait for the pick and has no `runner` input: it

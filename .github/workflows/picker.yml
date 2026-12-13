@@ -1,6 +1,10 @@
-# Chooses the runner for a caller's check jobs: the homelab runner when the
-# calling repo's `homelab-check` runner is online, idle and no job waits for
-# its label, GitHub-hosted otherwise. The decision logic is scripts/pick-runner.sh.
+# Chooses the runner for a caller's check jobs: the homelab runner when fewer
+# than `max_homelab` (default 2) `homelab-check` jobs are busy or queued across
+# the six runner repos, the calling repo's `homelab-check` runner is online and
+# idle and no job of the repo waits for its label, GitHub-hosted otherwise. One
+# App token covers the six repos (Administration: read, Actions: read); the
+# list is fixed in PICK_REPOS below, so a new runner repo needs a change here
+# and a new tag. The decision logic is scripts/pick-runner.sh.
 #
 # Call it pinned to a full commit SHA, from a job named `pick` that grants
 # actions: read (a called job only gets what its caller job grants):
@@ -13,6 +17,8 @@
 #     secrets:
 #       app_id: ${{ secrets.RUNNER_PICKER_APP_ID }}
 #       app_private_key: ${{ secrets.RUNNER_PICKER_APP_KEY }}
+#
+# Callers need no `with:`; `max_homelab` only overrides the limit of 2.
 #
 # The output `runner` is the JSON string `["self-hosted","homelab-check"]` or
 # `"ubuntu-24.04"`. The job ends green whatever it decides. It checks out only
@@ -27,6 +33,12 @@ on:
         required: false
       app_private_key:
         required: false
+    inputs:
+      max_homelab:
+        description: Most homelab-check jobs that may be busy or queued across the six runner repos
+        type: string
+        required: false
+        default: '2'
     outputs:
       runner:
         description: '["self-hosted","homelab-check"] or "ubuntu-24.04", as a JSON string'
@@ -40,6 +52,8 @@ jobs:
     name: pick
     runs-on: [self-hosted, homelab-picker]
     timeout-minutes: 2
+    env:
+      PICK_REPOS: Creative-Archive,Life-Manager,Notes-Archive,Rues-Arcade,Rues-Cooking-Hub,Homelab-Managment
     permissions:
       contents: read
       actions: read
@@ -64,7 +78,10 @@ jobs:
         with:
           app-id: ${{ secrets.app_id }}
           private-key: ${{ secrets.app_private_key }}
+          owner: Rue-Asha
+          repositories: ${{ env.PICK_REPOS }}
           permission-administration: read
+          permission-actions: read
 
       - name: Check out the picker script
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,6 +96,6 @@ jobs:
         env:
           APP_TOKEN: ${{ steps.token.outputs.token }}
           TOKEN_STATUS: ${{ steps.token.outcome }}
-          GH_TOKEN: ${{ github.token }}
+          MAX_HOMELAB: ${{ inputs.max_homelab }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bash ci/scripts/pick-runner.sh
