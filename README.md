@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   security-baseline:
-    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@<sha> # v1.0.0
+    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@<sha> # v1.3.0
 ```
 
 A ruleset requires the jobs as `security-baseline / workflow-lint`,
@@ -73,7 +73,7 @@ bump:
   needs: publish
   permissions:
     contents: read
-  uses: Rue-Asha/ci/.github/workflows/bump-pin.yml@<sha> # v1.1.0
+  uses: Rue-Asha/ci/.github/workflows/bump-pin.yml@<sha> # v1.3.0
   with:
     app: life-manager
     host_vars_path: ansible/inventory/host_vars/life-manager01/vars.yml
@@ -85,3 +85,74 @@ bump:
 ```
 
 The job name `bump` is part of the interface; renaming it is a major version.
+
+## picker
+
+`.github/workflows/picker.yml` is a reusable workflow that chooses the runner
+for a caller's check jobs. Its job `pick` (check name `pick / pick`) runs on
+`[self-hosted, homelab-picker]`, checks out only this repo's script and never
+the caller's code, and writes `runner: <value> — <reason>` to the job summary.
+The decision lives in `scripts/pick-runner.sh`, tested by `tests/pick-runner.sh`.
+It calls the REST API with `curl` and `jq` under `timeout`, because the picker
+runners on check01 have no `gh`.
+
+The output `runner` is a JSON string:
+
+- `["self-hosted","homelab-check"]` when the calling repo's `homelab-check`
+  runner is online, not busy, and no job in a queued or in-progress run of the
+  repo is queued for that label;
+- `"ubuntu-24.04"` otherwise: runner offline or busy, a queued job for the
+  label, no credentials (Dependabot and fork PRs get no secrets), a failed
+  token mint, or an API call that errors or takes longer than 10 seconds.
+
+The job ends green whatever it decides. Two picks in one repo run one after
+the other on the single picker runner, so the second sees the first one's
+queued check job.
+
+Secrets `app_id` and `app_private_key` are optional and belong to the picker
+GitHub App: repository permission Administration: read and nothing else,
+installed on the six runner repos, stored there as `RUNNER_PICKER_APP_ID` and
+`RUNNER_PICKER_APP_KEY`. Pass them explicitly, not with `secrets: inherit`.
+
+Call the picker from a job named `pick` that grants `contents: read` and
+`actions: read`: a called job only gets what its caller job grants, and without
+`actions: read` GitHub refuses the whole run at startup. Let every heavy check
+job wait for it with `if: ${{ !cancelled() }}` and the `|| '"ubuntu-24.04"'`
+fallback, so a pick that fails or is lost still runs the checks on
+GitHub-hosted:
+
+```yaml
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pick:
+    uses: Rue-Asha/ci/.github/workflows/picker.yml@<sha> # v1.3.0
+    permissions:
+      contents: read
+      actions: read
+    secrets:
+      app_id: ${{ secrets.RUNNER_PICKER_APP_ID }}
+      app_private_key: ${{ secrets.RUNNER_PICKER_APP_KEY }}
+  checks:
+    needs: pick
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/gate.yml
+    with:
+      runner: ${{ needs.pick.outputs.runner || '"ubuntu-24.04"' }}
+  security-baseline:
+    uses: Rue-Asha/ci/.github/workflows/security-baseline.yml@<sha> # v1.3.0
+```
+
+`security-baseline` does not wait for the pick and has no `runner` input: it
+always runs on GitHub-hosted. Release workflows never use the pick. The job
+name `pick` and the output name `runner` are part of the interface.
+
+## Tests
+
+`bin/proof` runs every `tests/*.sh` and then `actionlint`.
