@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Runs every tests/*.sh, then actionlint; exits non-zero if any step fails.
+
+set -uo pipefail
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+fail=0
+for t in tests/*.sh; do
+  echo "== $t"
+  bash "$t" || fail=1
+done
+
+echo "== actionlint"
+actionlint || fail=1
+
+exit "$fail"

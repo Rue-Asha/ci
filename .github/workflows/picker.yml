@@ -1,0 +1,84 @@
+# Chooses the runner for a caller's check jobs: the homelab runner when the
+# calling repo's `homelab-check` runner is online, idle and no job waits for
+# its label, GitHub-hosted otherwise. The decision logic is scripts/pick-runner.sh.
+#
+# Call it pinned to a full commit SHA, from a job named `pick` that grants
+# actions: read (a called job only gets what its caller job grants):
+#
+#   pick:
+#     uses: Rue-Asha/ci/.github/workflows/picker.yml@<sha> # vX.Y.Z
+#     permissions:
+#       contents: read
+#       actions: read
+#     secrets:
+#       app_id: ${{ secrets.RUNNER_PICKER_APP_ID }}
+#       app_private_key: ${{ secrets.RUNNER_PICKER_APP_KEY }}
+#
+# The output `runner` is the JSON string `["self-hosted","homelab-check"]` or
+# `"ubuntu-24.04"`. The job ends green whatever it decides. It checks out only
+# this repo's script, never the caller's code, so it is safe on check01.
+
+name: picker
+
+on:
+  workflow_call:
+    secrets:
+      app_id:
+        required: false
+      app_private_key:
+        required: false
+    outputs:
+      runner:
+        description: '["self-hosted","homelab-check"] or "ubuntu-24.04", as a JSON string'
+        value: ${{ jobs.pick.outputs.runner }}
+
+permissions:
+  contents: read
+
+jobs:
+  pick:
+    name: pick
+    runs-on: [self-hosted, homelab-picker]
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      - name: Check for App credentials
+        id: creds
+        env:
+          APP_ID: ${{ secrets.app_id }}
+          APP_KEY: ${{ secrets.app_private_key }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "have=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create the App token
+        id: token
+        if: ${{ steps.creds.outputs.have == 'true' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.app_id }}
+          private-key: ${{ secrets.app_private_key }}
+          permission-administration: read
+
+      - name: Check out the picker script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Rue-Asha/ci
+          ref: ${{ github.job_workflow_sha }}
+          path: ci
+          persist-credentials: false
+
+      - name: Pick the runner
+        id: pick
+        env:
+          APP_TOKEN: ${{ steps.token.outputs.token }}
+          TOKEN_STATUS: ${{ steps.token.outcome }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bash ci/scripts/pick-runner.sh
